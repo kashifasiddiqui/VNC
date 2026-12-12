@@ -208,10 +208,13 @@ function createRelayServer(options = {}) {
           return;
         }
 
-        // If an older host socket exists for this Device ID, replace it cleanly
+        // If an older host socket exists for this Device ID (e.g. brief reconnect),
+        // transfer any active remote controller seamlessly instead of kicking them.
         const existing = hostRegistry.get(deviceId);
+        let transferredRemote = null;
         if (existing && existing.ws !== ws) {
-          clearRemoteSession(existing, 'Host re-registered');
+          transferredRemote = existing.activeRemote;
+          existing.activeRemote = null;
           try {
             existing.ws.close(1000, 'Replaced by new host connection');
           } catch {
@@ -225,15 +228,22 @@ function createRelayServer(options = {}) {
           ws,
           passwordSalt: salt,
           passwordHash: hash,
-          hmiInfo: msg.hmiInfo || null,
-          hmiStatus: { connected: false, error: null },
-          activeRemote: null,
+          hmiInfo: msg.hmiInfo || (existing ? existing.hmiInfo : null),
+          hmiStatus: existing ? existing.hmiStatus : { connected: false, error: null },
+          activeRemote: transferredRemote,
         };
         hostRegistry.set(deviceId, entry);
         ws.role = 'host';
         ws.deviceId = deviceId;
 
         sendJson(ws, { type: MSG.HOST_REGISTERED, deviceId });
+        if (transferredRemote) {
+          sendJson(ws, {
+            type: MSG.SESSION_START,
+            sessionToken: transferredRemote.sessionToken,
+            clientId: transferredRemote.clientId,
+          });
+        }
         return;
       }
 
