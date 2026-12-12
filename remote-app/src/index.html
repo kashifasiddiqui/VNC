@@ -6,16 +6,16 @@
   <title>Ohmkar Remote HMI — Viewer</title>
   <style>
     :root {
-      --bg: #04060a;
-      --glass: rgba(255, 255, 255, 0.045);
-      --glass-strong: rgba(15, 20, 30, 0.82);
-      --border: rgba(255, 255, 255, 0.1);
-      --border-focus: rgba(56, 189, 248, 0.65);
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --ok: #34d399;
-      --warn: #fbbf24;
-      --err: #fb7185;
+      --bg: #f6f8fc;
+      --glass: rgba(255, 255, 255, 0.72);
+      --glass-strong: rgba(255, 255, 255, 0.84);
+      --border: rgba(15, 23, 42, 0.09);
+      --border-focus: rgba(14, 165, 233, 0.65);
+      --text: #0f172a;
+      --muted: #64748b;
+      --ok: #059669;
+      --warn: #d97706;
+      --err: #e11d48;
     }
     * {
       box-sizing: border-box;
@@ -28,9 +28,10 @@
       inset: 0;
       pointer-events: none;
       background:
-        radial-gradient(60% 50% at 15% 15%, rgba(56, 189, 248, 0.14), transparent 70%),
-        radial-gradient(50% 45% at 85% 20%, rgba(129, 140, 248, 0.14), transparent 70%),
-        radial-gradient(55% 50% at 50% 90%, rgba(52, 211, 153, 0.08), transparent 70%);
+        radial-gradient(58% 50% at 12% 14%, rgba(56, 189, 248, 0.25), transparent 70%),
+        radial-gradient(52% 48% at 88% 18%, rgba(139, 92, 246, 0.20), transparent 70%),
+        radial-gradient(50% 45% at 80% 85%, rgba(244, 114, 182, 0.15), transparent 70%),
+        radial-gradient(55% 50% at 25% 90%, rgba(52, 211, 153, 0.18), transparent 70%);
       z-index: 0;
     }
 
@@ -51,7 +52,7 @@
       border: 1px solid var(--border);
       border-radius: 24px;
       padding: 32px 28px;
-      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 64px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
     .brand-pill {
       display: inline-flex;
@@ -74,7 +75,7 @@
       font-size: 25px;
       font-weight: 700;
       letter-spacing: -0.03em;
-      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+      background: linear-gradient(135deg, #0f172a 0%, #334155 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
@@ -86,7 +87,7 @@
       padding: 11px 13px;
       border-radius: 12px;
       border: 1px solid var(--border);
-      background: rgba(4, 6, 10, 0.65);
+      background: rgba(255, 255, 255, 0.88);
       color: var(--text);
       font-size: 14px;
       outline: none;
@@ -115,9 +116,9 @@
       margin-top: 14px;
       padding: 11px 13px;
       border-radius: 12px;
-      background: rgba(251, 113, 133, 0.12);
-      border: 1px solid rgba(251, 113, 133, 0.35);
-      color: #fecdd3;
+      background: rgba(225, 29, 72, 0.08);
+      border: 1px solid rgba(225, 29, 72, 0.28);
+      color: #9f1239;
       font-size: 13px;
     }
 
@@ -154,14 +155,14 @@
       padding: 6px 13px;
       border-radius: 999px;
       border: 1px solid var(--border);
-      background: rgba(255, 255, 255, 0.06);
+      background: rgba(15, 23, 42, 0.05);
       color: var(--text);
       font-size: 12px;
       font-weight: 500;
       cursor: pointer;
     }
-    .tool-btn:hover { background: rgba(255, 255, 255, 0.14); }
-    .tool-btn.danger { background: rgba(251, 113, 133, 0.18); border-color: rgba(251, 113, 133, 0.45); color: #fecdd3; }
+    .tool-btn:hover { background: rgba(15, 23, 42, 0.1); }
+    .tool-btn.danger { background: rgba(225, 29, 72, 0.1); border-color: rgba(225, 29, 72, 0.3); color: #be123c; }
 
     .stage {
       flex: 1;
@@ -175,7 +176,7 @@
     canvas#hmiCanvas {
       background: #000;
       border-radius: 8px;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
       outline: none;
       cursor: crosshair;
     }
