@@ -1,15 +1,19 @@
 'use strict';
 
 const zlib = require('zlib');
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { WebSocket } = require('ws');
 const { VncClient } = require('./vncClient');
 const {
   MSG,
+  BINARY_TYPE,
   PIXEL_ENCODING,
   normalizeDeviceId,
   encodeFrameRect,
 } = require('./protocol');
+
+const subtle = crypto.webcrypto.subtle;
 
 class HostService extends EventEmitter {
   constructor(config = {}) {
@@ -32,6 +36,8 @@ class HostService extends EventEmitter {
     this.relayConnected = false;
     this.relayError = null;
     this.activeController = null; // { clientId, sessionToken, connectedAt }
+    this._e2eKeyPair = null;
+    this._e2eAesKey = null;
 
     this._vncReconnectTimer = null;
     this._relayReconnectTimer = null;
@@ -95,6 +101,8 @@ class HostService extends EventEmitter {
     this.hmiConnected = false;
     this.relayConnected = false;
     this.activeController = null;
+    this._e2eKeyPair = null;
+    this._e2eAesKey = null;
     this.emitStatus();
   }
 
@@ -105,6 +113,8 @@ class HostService extends EventEmitter {
         reason: 'Disconnected locally by Office Host operator',
       });
       this.activeController = null;
+      this._e2eKeyPair = null;
+      this._e2eAesKey = null;
       this.emitStatus();
     }
   }
@@ -116,6 +126,49 @@ class HostService extends EventEmitter {
   _sendRelayJson(obj) {
     if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
       this.relayWs.send(JSON.stringify(obj));
+    }
+  }
+
+  async _startE2EHandshake() {
+    try {
+      this._e2eAesKey = null;
+      this._e2eKeyPair = await subtle.generateKey(
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        ['deriveKey']
+      );
+      const jwk = await subtle.exportKey('jwk', this._e2eKeyPair.publicKey);
+      this._sendRelayJson({ type: MSG.E2E_KEY_EXCHANGE, jwk });
+    } catch {
+      this._e2eKeyPair = null;
+      this._e2eAesKey = null;
+    }
+  }
+
+  async _completeE2EHandshake(remoteJwk) {
+    if (!this._e2eKeyPair || !remoteJwk) return;
+    try {
+      const remotePub = await subtle.importKey(
+        'jwk',
+        remoteJwk,
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        []
+      );
+      this._e2eAesKey = await subtle.deriveKey(
+        { name: 'ECDH', public: remotePub },
+        this._e2eKeyPair.privateKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      this.emitStatus();
+      if (this.vnc && this.hmiConnected) {
+        const full = this.vnc.getFullFramebufferRect();
+        if (full) this._sendFrameRectToRelay(full);
+      }
+    } catch {
+      this._e2eAesKey = null;
     }
   }
 
@@ -137,6 +190,25 @@ class HostService extends EventEmitter {
       encoding: useZlib ? PIXEL_ENCODING.ZLIB_RGBA : PIXEL_ENCODING.RAW_RGBA,
       payload: useZlib ? compressed : rect.rgba,
     });
+
+    if (this._e2eAesKey) {
+      const iv = crypto.randomBytes(12);
+      subtle
+        .encrypt({ name: 'AES-GCM', iv }, this._e2eAesKey, packet)
+        .then((cipherBuf) => {
+          if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.activeController) {
+            const out = Buffer.concat([
+              Buffer.from([BINARY_TYPE.E2E_FRAME]),
+              iv,
+              Buffer.from(cipherBuf),
+            ]);
+            this.relayWs.send(out, { binary: true });
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
     this.relayWs.send(packet, { binary: true });
   }
 
@@ -287,6 +359,7 @@ class HostService extends EventEmitter {
           connectedAt: Date.now(),
         };
         this.emitStatus();
+        this._startE2EHandshake();
         if (this.vnc && this.hmiConnected) {
           this._sendRelayJson({
             type: MSG.HMI_SCREEN_INFO,
@@ -310,25 +383,31 @@ class HostService extends EventEmitter {
 
       if (msg.type === MSG.SESSION_END) {
         this.activeController = null;
+        this._e2eKeyPair = null;
+        this._e2eAesKey = null;
         this.emitStatus();
         return;
       }
 
-      if (msg.type === MSG.POINTER_EVENT && this.vnc && this.hmiConnected) {
-        this.vnc.sendPointerEvent(msg.x, msg.y, msg.buttonMask);
+      if (msg.type === MSG.E2E_KEY_EXCHANGE) {
+        this._completeE2EHandshake(msg.jwk);
         return;
       }
 
-      if (msg.type === MSG.KEY_EVENT && this.vnc && this.hmiConnected) {
-        this.vnc.sendKeyEvent(msg.down, msg.keySym);
+      if (msg.type === MSG.E2E_ENCRYPTED && this._e2eAesKey) {
+        const iv = Buffer.from(msg.iv, 'base64');
+        const ct = Buffer.from(msg.ciphertext, 'base64');
+        subtle
+          .decrypt({ name: 'AES-GCM', iv }, this._e2eAesKey, ct)
+          .then((plainBuf) => {
+            const inner = JSON.parse(Buffer.from(plainBuf).toString('utf8'));
+            this._handleRemoteControlMsg(inner);
+          })
+          .catch(() => {});
         return;
       }
 
-      if (msg.type === MSG.REQUEST_FULL_FRAME && this.vnc && this.hmiConnected) {
-        const full = this.vnc.getFullFramebufferRect();
-        if (full) this._sendFrameRectToRelay(full);
-        this.vnc.requestUpdate(false);
-      }
+      this._handleRemoteControlMsg(msg);
     });
 
     ws.on('error', (err) => {
@@ -342,12 +421,31 @@ class HostService extends EventEmitter {
       clearInterval(this._pingTimer);
       this.relayConnected = false;
       this.activeController = null;
+      this._e2eKeyPair = null;
+      this._e2eAesKey = null;
       this.emitStatus();
       if (this.running) {
         clearTimeout(this._relayReconnectTimer);
         this._relayReconnectTimer = setTimeout(() => this._connectRelay(), 3000);
       }
     });
+  }
+
+  _handleRemoteControlMsg(msg) {
+    if (!this.vnc || !this.hmiConnected) return;
+    if (msg.type === MSG.POINTER_EVENT) {
+      this.vnc.sendPointerEvent(msg.x, msg.y, msg.buttonMask);
+      return;
+    }
+    if (msg.type === MSG.KEY_EVENT) {
+      this.vnc.sendKeyEvent(msg.down, msg.keySym);
+      return;
+    }
+    if (msg.type === MSG.REQUEST_FULL_FRAME) {
+      const full = this.vnc.getFullFramebufferRect();
+      if (full) this._sendFrameRectToRelay(full);
+      this.vnc.requestUpdate(false);
+    }
   }
 }
 

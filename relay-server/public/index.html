@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#04060a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Ohmkar Remote HMI — Secure Web &amp; Android Access</title>
+  <style>
+    :root {
+      --bg: #04060a;
+      --glass: rgba(255, 255, 255, 0.045);
+      --glass-strong: rgba(15, 20, 30, 0.78);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-focus: rgba(56, 189, 248, 0.65);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --indigo: #818cf8;
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #fb7185;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI Variable", "Inter", system-ui, sans-serif;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* Antigravity / Apple ambient aurora backdrop */
+    .aurora {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background:
+        radial-gradient(60% 50% at 15% 15%, rgba(56, 189, 248, 0.14), transparent 70%),
+        radial-gradient(50% 45% at 85% 20%, rgba(129, 140, 248, 0.14), transparent 70%),
+        radial-gradient(55% 50% at 50% 90%, rgba(52, 211, 153, 0.08), transparent 70%);
+      z-index: 0;
+    }
+
+    /* Login View */
+    #loginView {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      overflow-y: auto;
+    }
+
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--glass);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 32px 28px;
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .brand-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.1);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      color: var(--ok);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-bottom: 16px;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 10px var(--ok);
+    }
+
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .subtitle {
+      margin: 0 0 24px 0;
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .field { margin-bottom: 14px; }
+    .field label {
+      display: block;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-bottom: 6px;
+      letter-spacing: 0.01em;
+    }
+
+    .field input {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(4, 6, 10, 0.65);
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .field input:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 13px 18px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      margin-top: 8px;
+      box-shadow: 0 10px 30px rgba(56, 189, 248, 0.28);
+      transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
+    }
+
+    .btn-primary:hover { transform: translateY(-1px); }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+
+    .error-box {
+      display: none;
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      background: rgba(251, 113, 133, 0.12);
+      border: 1px solid rgba(251, 113, 133, 0.35);
+      color: #fecdd3;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .sec-footer {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Viewer View */
+    #viewerView {
+      position: relative;
+      z-index: 1;
+      display: none;
+      height: 100%;
+      flex-direction: column;
+    }
+
+    .toolbar {
+      min-height: 52px;
+      padding: 8px 14px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .toolbar-left, .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border);
+    }
+
+    .pill.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
+    .pill.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.1); }
+
+    .tool-btn {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .tool-btn:hover { background: rgba(255, 255, 255, 0.14); }
+    .tool-btn.danger {
+      background: rgba(251, 113, 133, 0.18);
+      border-color: rgba(251, 113, 133, 0.45);
+      color: #fecdd3;
+    }
+
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      position: relative;
+      padding: 8px;
+    }
+
+    canvas#hmiCanvas {
+      background: #000;
+      border-radius: 8px;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.8);
+      outline: none;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    canvas#hmiCanvas.fit {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .overlay-msg {
+      position: absolute;
+      padding: 12px 20px;
+      border-radius: 999px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 13.5px;
+      pointer-events: none;
+      display: none;
+    }
+
+    /* Hidden input for Android soft keyboard */
+    #mobileKbdInput {
+      position: fixed;
+      opacity: 0;
+      pointer-events: none;
+      left: -9999px;
+      top: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="aurora"></div>
+
+  <div id="loginView">
+    <form class="login-card" id="loginForm">
+      <div class="brand-pill"><span class="pulse-dot"></span> E2E Encrypted · Single-Lock</div>
+      <h1>Ohmkar Remote HMI</h1>
+      <p class="subtitle">Zero-trust HMI-only access from Android, tablet, or desktop browser.</p>
+
+      <div class="field">
+        <label>Device ID</label>
+        <input type="text" id="deviceId" required autocomplete="username" placeholder="OHM-XXXX-XXXX" />
+      </div>
+      <div class="field">
+        <label>Access Password</label>
+        <input type="password" id="password" required autocomplete="current-password" placeholder="Enter access password" />
+      </div>
+      <div class="field">
+        <label>Operator Name (Optional)</label>
+        <input type="text" id="clientId" placeholder="e.g. Android-Engineer" />
+      </div>
+
+      <button type="submit" class="btn-primary" id="connectBtn">Connect Securely</button>
+      <div class="error-box" id="errorBox"></div>
+
+      <div class="sec-footer">
+        <span>AES-256-GCM + ECDH P-256</span>
+        <span>HMI Screen Only</span>
+      </div>
+    </form>
+  </div>
+
+  <div id="viewerView">
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span class="pill ok" id="connPill">Locked · E2E</span>
+        <span style="font-size:13px; font-weight:600;" id="deviceLabel">HMI</span>
+        <span style="font-size:12px; color:var(--muted);" id="resLabel"></span>
+      </div>
+      <div class="toolbar-right">
+        <button class="tool-btn" id="kbdBtn" type="button">Keyboard</button>
+        <button class="tool-btn" id="scaleBtn" type="button">Fit</button>
+        <button class="tool-btn" id="refreshBtn" type="button">Refresh</button>
+        <button class="tool-btn" id="fsBtn" type="button">Fullscreen</button>
+        <button class="tool-btn danger" id="disconnectBtn" type="button">Disconnect</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="hmiCanvas" class="fit" tabindex="0" width="800" height="480"></canvas>
+      <div class="overlay-msg" id="overlayMsg">Establishing E2E encrypted tunnel...</div>
+      <input type="text" id="mobileKbdInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
+    </div>
+  </div>
+
+  <script src="/keysym.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

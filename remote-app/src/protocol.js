@@ -27,6 +27,10 @@ const MSG = Object.freeze({
   KEY_EVENT: 'KEY_EVENT',
   REQUEST_FULL_FRAME: 'REQUEST_FULL_FRAME',
 
+  // End-to-End Encryption (Host <-> Remote via Relay)
+  E2E_KEY_EXCHANGE: 'E2E_KEY_EXCHANGE',
+  E2E_ENCRYPTED: 'E2E_ENCRYPTED',
+
   // Keepalive
   PING: 'PING',
   PONG: 'PONG',
@@ -42,6 +46,7 @@ const REJECT_CODE = Object.freeze({
 
 const BINARY_TYPE = Object.freeze({
   HMI_FRAME_RECT: 0x01,
+  E2E_FRAME: 0x02,
 });
 
 const PIXEL_ENCODING = Object.freeze({

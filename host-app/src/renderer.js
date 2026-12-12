@@ -108,6 +108,18 @@ async function init() {
     const statusNow = await window.hostApi.disconnectRemote();
     renderStatus(statusNow);
   });
+
+  el('copyAndroidBtn').addEventListener('click', async () => {
+    const relay = el('relayUrl').value.trim().replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://').replace(/\/+$/, '');
+    const dev = el('deviceId').value.trim().toUpperCase();
+    const link = `${relay}/?device=${encodeURIComponent(dev)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      el('noteBox').textContent = `Copied Android / Web Access Link: ${link}`;
+    } catch {
+      el('noteBox').textContent = `Android / Web Access Link: ${link}`;
+    }
+  });
 }
 
 init();

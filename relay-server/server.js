@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const http = require('http');
 const https = require('https');
 const crypto = require('crypto');
@@ -13,8 +15,28 @@ const {
 
 const DEFAULT_PORT = Number(process.env.PORT || 8443);
 const HEARTBEAT_INTERVAL_MS = 15000;
-const MAX_AUTH_FAILURES = 10;
+const MAX_AUTH_FAILURES = 5;
 const AUTH_LOCKOUT_MS = 60000;
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const STATIC_FILES = {
+  '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/mobile': { file: 'index.html', type: 'text/html; charset=utf-8' },
+  '/app.js': { file: 'app.js', type: 'application/javascript; charset=utf-8' },
+  '/keysym.js': { file: 'keysym.js', type: 'application/javascript; charset=utf-8' },
+};
+
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+  'Cache-Control': 'no-store',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+};
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const hash = crypto.scryptSync(String(password), salt, 32).toString('hex');
@@ -40,12 +62,17 @@ function createRelayServer(options = {}) {
   const authFailures = new Map(); // key -> { count, resetAt }
 
   const httpServer = http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/health') {
+    const reqPath = (req.url || '/').split('?')[0];
+
+    if (req.method === 'GET' && reqPath === '/health') {
       let activeSessions = 0;
       for (const h of hostRegistry.values()) {
         if (h.activeRemote) activeSessions += 1;
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, {
+        ...SECURITY_HEADERS,
+        'Content-Type': 'application/json',
+      });
       res.end(
         JSON.stringify({
           status: 'ok',
@@ -56,7 +83,35 @@ function createRelayServer(options = {}) {
       );
       return;
     }
-    res.writeHead(404);
+
+    // Force HTTPS when behind Render / TLS reverse proxy
+    if (req.headers['x-forwarded-proto'] === 'http' && req.headers.host) {
+      res.writeHead(301, {
+        Location: `https://${req.headers.host}${req.url || '/'}`,
+        ...SECURITY_HEADERS,
+      });
+      res.end();
+      return;
+    }
+
+    if (req.method === 'GET' && STATIC_FILES[reqPath]) {
+      const entry = STATIC_FILES[reqPath];
+      const filePath = path.join(PUBLIC_DIR, entry.file);
+      try {
+        const content = fs.readFileSync(filePath);
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': entry.type,
+        });
+        res.end(content);
+      } catch {
+        res.writeHead(404, SECURITY_HEADERS);
+        res.end('Not found');
+      }
+      return;
+    }
+
+    res.writeHead(404, SECURITY_HEADERS);
     res.end('Not found');
   });
 
@@ -302,6 +357,14 @@ function createRelayServer(options = {}) {
           clearRemoteSession(hostEntry, msg.reason || 'Session ended by host');
           return;
         }
+
+        if (
+          (msg.type === MSG.E2E_KEY_EXCHANGE || msg.type === MSG.E2E_ENCRYPTED) &&
+          hostEntry.activeRemote
+        ) {
+          sendJson(hostEntry.activeRemote.ws, msg);
+          return;
+        }
         return;
       }
 
@@ -319,7 +382,9 @@ function createRelayServer(options = {}) {
         if (
           msg.type === MSG.POINTER_EVENT ||
           msg.type === MSG.KEY_EVENT ||
-          msg.type === MSG.REQUEST_FULL_FRAME
+          msg.type === MSG.REQUEST_FULL_FRAME ||
+          msg.type === MSG.E2E_KEY_EXCHANGE ||
+          msg.type === MSG.E2E_ENCRYPTED
         ) {
           sendJson(hostEntry.ws, msg);
         }

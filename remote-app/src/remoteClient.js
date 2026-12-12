@@ -1,15 +1,19 @@
 'use strict';
 
 const zlib = require('zlib');
+const crypto = require('crypto');
 const { EventEmitter } = require('events');
 const { WebSocket } = require('ws');
 const {
   MSG,
   REJECT_CODE,
+  BINARY_TYPE,
   PIXEL_ENCODING,
   normalizeDeviceId,
   decodeFrameRect,
 } = require('./protocol');
+
+const subtle = crypto.webcrypto.subtle;
 
 class RemoteClient extends EventEmitter {
   constructor() {
@@ -21,6 +25,7 @@ class RemoteClient extends EventEmitter {
     this.reconnectTimer = null;
     this.pingTimer = null;
     this.reconnectAttempts = 0;
+    this._e2eAesKey = null;
   }
 
   connect({ relayUrl, deviceId, password, clientId }) {
@@ -88,23 +93,17 @@ class RemoteClient extends EventEmitter {
       if (this.ws !== ws) return;
 
       if (isBinary) {
-        const frame = decodeFrameRect(Buffer.from(data));
-        if (!frame) return;
-        let rgba = frame.payload;
-        if (frame.encoding === PIXEL_ENCODING.ZLIB_RGBA) {
-          try {
-            rgba = zlib.inflateSync(frame.payload);
-          } catch {
-            return;
-          }
+        const rawBuf = Buffer.from(data);
+        if (rawBuf.length > 13 && rawBuf.readUInt8(0) === BINARY_TYPE.E2E_FRAME && this._e2eAesKey) {
+          const iv = rawBuf.subarray(1, 13);
+          const ct = rawBuf.subarray(13);
+          subtle
+            .decrypt({ name: 'AES-GCM', iv }, this._e2eAesKey, ct)
+            .then((plainBuf) => this._emitDecodedFrame(Buffer.from(plainBuf)))
+            .catch(() => {});
+          return;
         }
-        this.emit('frame', {
-          x: frame.x,
-          y: frame.y,
-          width: frame.width,
-          height: frame.height,
-          rgba,
-        });
+        this._emitDecodedFrame(rawBuf);
         return;
       }
 
@@ -164,10 +163,16 @@ class RemoteClient extends EventEmitter {
       if (msg.type === MSG.SESSION_END) {
         this.connected = false;
         this.manualDisconnect = true;
+        this._e2eAesKey = null;
         this.emit('state', {
           status: 'disconnected',
           reason: msg.reason || 'Session ended',
         });
+        return;
+      }
+
+      if (msg.type === MSG.E2E_KEY_EXCHANGE && msg.jwk) {
+        this._handleE2EKeyExchange(msg.jwk, ws);
       }
     });
 
@@ -181,6 +186,7 @@ class RemoteClient extends EventEmitter {
       clearInterval(this.pingTimer);
       const wasConnected = this.connected;
       this.connected = false;
+      this._e2eAesKey = null;
 
       if (!this.manualDisconnect) {
         this.reconnectAttempts += 1;
@@ -196,35 +202,100 @@ class RemoteClient extends EventEmitter {
     });
   }
 
-  sendPointerEvent(x, y, buttonMask) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connected) {
-      this.ws.send(
-        JSON.stringify({
-          type: MSG.POINTER_EVENT,
-          x: Math.round(x),
-          y: Math.round(y),
-          buttonMask: buttonMask & 0xff,
-        })
-      );
+  _emitDecodedFrame(buf) {
+    const frame = decodeFrameRect(buf);
+    if (!frame) return;
+    let rgba = frame.payload;
+    if (frame.encoding === PIXEL_ENCODING.ZLIB_RGBA) {
+      try {
+        rgba = zlib.inflateSync(frame.payload);
+      } catch {
+        return;
+      }
     }
+    this.emit('frame', {
+      x: frame.x,
+      y: frame.y,
+      width: frame.width,
+      height: frame.height,
+      rgba,
+    });
+  }
+
+  async _handleE2EKeyExchange(hostJwk, ws) {
+    try {
+      const pair = await subtle.generateKey(
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        ['deriveKey']
+      );
+      const hostPub = await subtle.importKey(
+        'jwk',
+        hostJwk,
+        { name: 'ECDH', namedCurve: 'P-256' },
+        false,
+        []
+      );
+      this._e2eAesKey = await subtle.deriveKey(
+        { name: 'ECDH', public: hostPub },
+        pair.privateKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      const myJwk = await subtle.exportKey('jwk', pair.publicKey);
+      if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: MSG.E2E_KEY_EXCHANGE, jwk: myJwk }));
+      }
+    } catch {
+      this._e2eAesKey = null;
+    }
+  }
+
+  _sendControl(obj) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN || !this.connected) return;
+    const jsonStr = JSON.stringify(obj);
+    if (this._e2eAesKey) {
+      const iv = crypto.randomBytes(12);
+      const plain = Buffer.from(jsonStr, 'utf8');
+      subtle
+        .encrypt({ name: 'AES-GCM', iv }, this._e2eAesKey, plain)
+        .then((cipherBuf) => {
+          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connected) {
+            this.ws.send(
+              JSON.stringify({
+                type: MSG.E2E_ENCRYPTED,
+                iv: iv.toString('base64'),
+                ciphertext: Buffer.from(cipherBuf).toString('base64'),
+              })
+            );
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+    this.ws.send(jsonStr);
+  }
+
+  sendPointerEvent(x, y, buttonMask) {
+    this._sendControl({
+      type: MSG.POINTER_EVENT,
+      x: Math.round(x),
+      y: Math.round(y),
+      buttonMask: buttonMask & 0xff,
+    });
   }
 
   sendKeyEvent(down, keySym) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connected) {
-      this.ws.send(
-        JSON.stringify({
-          type: MSG.KEY_EVENT,
-          down: Boolean(down),
-          keySym: keySym >>> 0,
-        })
-      );
-    }
+    this._sendControl({
+      type: MSG.KEY_EVENT,
+      down: Boolean(down),
+      keySym: keySym >>> 0,
+    });
   }
 
   requestFullFrame() {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.connected) {
-      this.ws.send(JSON.stringify({ type: MSG.REQUEST_FULL_FRAME }));
-    }
+    this._sendControl({ type: MSG.REQUEST_FULL_FRAME });
   }
 }
 
