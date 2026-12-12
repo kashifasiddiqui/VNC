@@ -1,0 +1,16 @@
+{
+  "name": "ohmkar-hmi-relay-server",
+  "version": "1.0.0",
+  "description": "Secure WebSocket relay server for Ohmkar Remote HMI with Device ID + Password auth and single-controller locking",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/relay.test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

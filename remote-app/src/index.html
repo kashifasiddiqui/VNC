@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ohmkar Remote HMI — Viewer</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: "Segoe UI", system-ui, sans-serif; }
+    html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden; }
+
+    /* Login View */
+    #loginView {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    .login-card h1 { margin: 0 0 4px 0; font-size: 20px; }
+    .login-card p { margin: 0 0 20px 0; font-size: 13px; color: var(--muted); }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+      font-size: 14px;
+    }
+    .btn-connect {
+      width: 100%;
+      padding: 11px;
+      border: none;
+      border-radius: 7px;
+      background: #0284c7;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-connect:hover { background: #0369a1; }
+    .btn-connect:disabled { opacity: 0.6; cursor: not-allowed; }
+    .error-box {
+      display: none;
+      margin-top: 14px;
+      padding: 10px 12px;
+      border-radius: 7px;
+      background: #7f1d1d66;
+      border: 1px solid var(--err);
+      color: #fecaca;
+      font-size: 13px;
+    }
+
+    /* Viewer View */
+    #viewerView {
+      display: none;
+      height: 100%;
+      flex-direction: column;
+    }
+    .toolbar {
+      height: 44px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      flex-shrink: 0;
+    }
+    .toolbar-left, .toolbar-right { display: flex; align-items: center; gap: 10px; }
+    .pill {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #1e293b;
+      border: 1px solid var(--border);
+    }
+    .pill.ok { color: var(--ok); border-color: #166534; }
+    .pill.warn { color: #fbbf24; border-color: #92400e; }
+    .tool-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .tool-btn:hover { background: #334155; }
+    .tool-btn.danger { background: #991b1b; border-color: #dc2626; }
+    .tool-btn.danger:hover { background: #b91c1c; }
+
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      background: #020617;
+      position: relative;
+    }
+    canvas#hmiCanvas {
+      background: #000;
+      box-shadow: 0 0 30px rgba(0, 0, 0, 0.7);
+      outline: none;
+      cursor: crosshair;
+    }
+    canvas#hmiCanvas.fit {
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+    .overlay-msg {
+      position: absolute;
+      padding: 12px 18px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 14px;
+      pointer-events: none;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="loginView">
+    <form class="login-card" id="loginForm">
+      <h1>Ohmkar Remote HMI</h1>
+      <p>Enter Device ID and Password to control the remote HMI screen.</p>
+
+      <div class="field">
+        <label>Relay Server URL</label>
+        <input type="text" id="relayUrl" required placeholder="ws://127.0.0.1:8443" />
+      </div>
+      <div class="field">
+        <label>Device ID</label>
+        <input type="text" id="deviceId" required placeholder="OHM-XXXX-XXXX" />
+      </div>
+      <div class="field">
+        <label>Password</label>
+        <input type="password" id="password" required placeholder="Access password" />
+      </div>
+      <div class="field">
+        <label>Operator Name (Optional)</label>
+        <input type="text" id="clientId" placeholder="e.g. Engineer-1" />
+      </div>
+
+      <button type="submit" class="btn-connect" id="connectBtn">Connect to HMI</button>
+      <div class="error-box" id="errorBox"></div>
+    </form>
+  </div>
+
+  <div id="viewerView">
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span class="pill ok" id="connPill">Connected</span>
+        <span style="font-size:13px; font-weight:600;" id="deviceLabel">HMI</span>
+        <span style="font-size:12px; color:var(--muted);" id="resLabel">Waiting for screen...</span>
+      </div>
+      <div class="toolbar-right">
+        <button class="tool-btn" id="scaleBtn" type="button">Scale: Fit</button>
+        <button class="tool-btn" id="refreshBtn" type="button">Refresh</button>
+        <button class="tool-btn" id="fsBtn" type="button">Fullscreen</button>
+        <button class="tool-btn danger" id="disconnectBtn" type="button">Disconnect</button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <canvas id="hmiCanvas" class="fit" tabindex="0" width="800" height="480"></canvas>
+      <div class="overlay-msg" id="overlayMsg">Waiting for HMI screen...</div>
+    </div>
+  </div>
+
+  <script src="keysym.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>
