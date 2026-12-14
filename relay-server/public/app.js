@@ -15,6 +15,10 @@
   const deviceLabel = el('deviceLabel');
   const resLabel = el('resLabel');
   const mobileKbdInput = el('mobileKbdInput');
+  const dockToggle = el('dockToggle');
+  const dockMenu = el('dockMenu');
+  const rotateBtn = el('rotateBtn');
+  const scaleBtn = el('scaleBtn');
 
   const BINARY_HMI_FRAME_RECT = 0x01;
   const BINARY_E2E_FRAME = 0x02;
@@ -23,12 +27,18 @@
   let ws = null;
   let connected = false;
   let manualDisconnect = false;
-  let fitMode = true;
+  let fillScreen = true;
+  let rotated = false; // 90deg game-mode landscape rotation
+  let userOverrodeRotate = false;
   let hmiWidth = 800;
   let hmiHeight = 480;
   let buttonMask = 0;
   let e2eAesKey = null;
   let pingTimer = null;
+
+  const isMobileDevice =
+    window.matchMedia('(pointer: coarse)').matches ||
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
   // Pre-fill Device ID from ?device=OHM-XXXX-XXXX
   const params = new URLSearchParams(window.location.search);
@@ -56,10 +66,72 @@
     overlayMsg.style.display = 'block';
   }
 
+  function updateCanvasLayout() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    // Auto game-mode rotation on mobile portrait if user hasn't manually toggled
+    if (isMobileDevice && !userOverrodeRotate) {
+      rotated = vh > vw;
+    }
+
+    rotateBtn.classList.toggle('active', rotated);
+    scaleBtn.textContent = fillScreen ? 'Fill: On' : 'Fit: Aspect';
+    scaleBtn.classList.toggle('active', fillScreen);
+
+    // Available space (when rotated 90deg, canvas CSS width maps to vh and CSS height maps to vw)
+    const availW = rotated ? vh : vw;
+    const availH = rotated ? vw : vh;
+
+    let cssW;
+    let cssH;
+    if (fillScreen) {
+      // Maximize container edge-to-edge while preserving aspect ratio (or full stretch on mobile)
+      const scale = Math.min(availW / hmiWidth, availH / hmiHeight);
+      cssW = Math.floor(hmiWidth * scale);
+      cssH = Math.floor(hmiHeight * scale);
+      // If aspect ratio is very close, stretch cleanly to fill 100% of screen
+      if (availW / cssW < 1.18 && availH / cssH < 1.18) {
+        cssW = availW;
+        cssH = availH;
+      }
+    } else {
+      const scale = Math.min(availW / hmiWidth, availH / hmiHeight);
+      cssW = Math.floor(hmiWidth * scale);
+      cssH = Math.floor(hmiHeight * scale);
+    }
+
+    canvas.style.width = `${cssW}px`;
+    canvas.style.height = `${cssH}px`;
+    canvas.style.transform = rotated ? 'rotate(90deg)' : 'none';
+  }
+
+  async function enterMobileGameMode() {
+    if (!isMobileDevice) return;
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Ignore if browser blocks fullscreen
+    }
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock('landscape');
+        rotated = false;
+      }
+    } catch {
+      // Fallback to CSS 90deg game rotation in updateCanvasLayout()
+    }
+    updateCanvasLayout();
+  }
+
   function switchToViewer(deviceId) {
     loginView.style.display = 'none';
-    viewerView.style.display = 'flex';
+    viewerView.style.display = 'block';
     deviceLabel.textContent = deviceId;
+    dockMenu.classList.remove('open');
+    updateCanvasLayout();
     canvas.focus();
   }
 
@@ -68,6 +140,9 @@
     loginView.style.display = 'flex';
     connectBtn.disabled = false;
     connectBtn.textContent = 'Connect Securely';
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {});
+    }
     if (errMsg) showError(errMsg);
   }
 
@@ -80,13 +155,26 @@
       canvas.height = h;
     }
     resLabel.textContent = `${w}×${h}`;
+    updateCanvasLayout();
   }
 
   function getHmiCoords(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return { x: 0, y: 0 };
-    const x = Math.max(0, Math.min(hmiWidth - 1, Math.round(((clientX - rect.left) * hmiWidth) / rect.width)));
-    const y = Math.max(0, Math.min(hmiHeight - 1, Math.round(((clientY - rect.top) * hmiHeight) / rect.height)));
+
+    let normX;
+    let normY;
+    if (rotated) {
+      // 90deg clockwise rotation: screen Y -> HMI X, screen right->left -> HMI Y
+      normX = (clientY - rect.top) / rect.height;
+      normY = (rect.right - clientX) / rect.width;
+    } else {
+      normX = (clientX - rect.left) / rect.width;
+      normY = (clientY - rect.top) / rect.height;
+    }
+
+    const x = Math.max(0, Math.min(hmiWidth - 1, Math.round(normX * hmiWidth)));
+    const y = Math.max(0, Math.min(hmiHeight - 1, Math.round(normY * hmiHeight)));
     return { x, y };
   }
 
@@ -135,7 +223,7 @@
       const myJwk = await window.crypto.subtle.exportKey('jwk', pair.publicKey);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'E2E_KEY_EXCHANGE', jwk: myJwk }));
-        connPill.textContent = 'Locked · E2E AES-256';
+        connPill.textContent = 'E2E';
       }
     } catch {
       e2eAesKey = null;
@@ -246,7 +334,6 @@
         connected = true;
         switchToViewer(msg.deviceId);
         connPill.textContent = 'Locked';
-        connPill.className = 'pill ok';
         if (msg.hmiInfo) setCanvasSize(msg.hmiInfo.width, msg.hmiInfo.height);
         if (msg.hmiStatus && !msg.hmiStatus.connected) {
           showOverlay(msg.hmiStatus.error || 'Waiting for local HMI VNC connection...');
@@ -307,11 +394,27 @@
     clearError();
     connectBtn.disabled = true;
     connectBtn.textContent = 'Authenticating...';
+    enterMobileGameMode();
     connectRelay({
       deviceId: el('deviceId').value.trim().toUpperCase(),
       password: el('password').value,
       clientId: el('clientId').value.trim(),
     });
+  });
+
+  dockToggle.addEventListener('click', () => {
+    dockMenu.classList.toggle('open');
+  });
+
+  rotateBtn.addEventListener('click', () => {
+    userOverrodeRotate = true;
+    rotated = !rotated;
+    updateCanvasLayout();
+  });
+
+  scaleBtn.addEventListener('click', () => {
+    fillScreen = !fillScreen;
+    updateCanvasLayout();
   });
 
   el('disconnectBtn').addEventListener('click', () => {
@@ -322,25 +425,27 @@
 
   el('refreshBtn').addEventListener('click', () => {
     sendControl({ type: 'REQUEST_FULL_FRAME' });
+    dockMenu.classList.remove('open');
   });
 
-  el('scaleBtn').addEventListener('click', () => {
-    fitMode = !fitMode;
-    canvas.classList.toggle('fit', fitMode);
-    el('scaleBtn').textContent = fitMode ? 'Fit' : '1:1';
-  });
-
-  el('fsBtn').addEventListener('click', () => {
+  el('fsBtn').addEventListener('click', async () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.();
+      await document.documentElement.requestFullscreen?.().catch(() => {});
+      await screen.orientation?.lock?.('landscape').catch(() => {});
     } else {
-      document.exitFullscreen?.();
+      await document.exitFullscreen?.().catch(() => {});
     }
+    dockMenu.classList.remove('open');
+    updateCanvasLayout();
   });
 
   el('kbdBtn').addEventListener('click', () => {
     mobileKbdInput.focus();
+    dockMenu.classList.remove('open');
   });
+
+  window.addEventListener('resize', updateCanvasLayout);
+  window.addEventListener('orientationchange', updateCanvasLayout);
 
   // Mouse events
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -350,6 +455,7 @@
   });
   canvas.addEventListener('mousedown', (e) => {
     canvas.focus();
+    dockMenu.classList.remove('open');
     buttonMask = (e.buttons & 1 ? 1 : 0) | (e.buttons & 4 ? 2 : 0) | (e.buttons & 2 ? 4 : 0);
     const { x, y } = getHmiCoords(e.clientX, e.clientY);
     sendControl({ type: 'POINTER_EVENT', x, y, buttonMask });
@@ -363,6 +469,7 @@
   // Touch events for Android
   canvas.addEventListener('touchstart', (e) => {
     e.preventDefault();
+    dockMenu.classList.remove('open');
     if (!e.touches.length) return;
     const t = e.touches[0];
     const { x, y } = getHmiCoords(t.clientX, t.clientY);
@@ -387,7 +494,6 @@
     sendControl({ type: 'POINTER_EVENT', x, y, buttonMask: 0 });
   }, { passive: false });
 
-  // Hardware & mobile keyboard events
   function forwardKey(e) {
     const sym = window.keyEventToKeySym(e);
     if (sym !== null) {

@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#f6f8fc" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Ohmkar Remote HMI — Secure Web &amp; Android Access</title>
   <style>
     :root {
       --bg: #f6f8fc;
       --glass: rgba(255, 255, 255, 0.72);
-      --glass-strong: rgba(255, 255, 255, 0.82);
+      --glass-strong: rgba(255, 255, 255, 0.86);
       --border: rgba(15, 23, 42, 0.09);
       --border-focus: rgba(14, 165, 233, 0.65);
       --text: #0f172a;
@@ -31,8 +32,8 @@
     html, body {
       margin: 0;
       padding: 0;
-      height: 100%;
-      width: 100%;
+      height: 100dvh;
+      width: 100vw;
       background: var(--bg);
       color: var(--text);
       overflow: hidden;
@@ -59,7 +60,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 20px;
+      padding: 16px;
       overflow-y: auto;
     }
 
@@ -71,7 +72,7 @@
       -webkit-backdrop-filter: blur(28px);
       border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 32px 28px;
+      padding: 28px 24px;
       box-shadow: 0 24px 64px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
     }
 
@@ -81,14 +82,14 @@
       gap: 8px;
       padding: 6px 12px;
       border-radius: 999px;
-      background: rgba(52, 211, 153, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.28);
+      background: rgba(5, 150, 105, 0.1);
+      border: 1px solid rgba(5, 150, 105, 0.28);
       color: var(--ok);
       font-size: 11px;
       font-weight: 600;
       letter-spacing: 0.04em;
       text-transform: uppercase;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
 
     .pulse-dot {
@@ -101,7 +102,7 @@
 
     h1 {
       margin: 0 0 6px 0;
-      font-size: 26px;
+      font-size: 25px;
       font-weight: 700;
       letter-spacing: -0.03em;
       background: linear-gradient(135deg, #0f172a 0%, #334155 100%);
@@ -110,20 +111,19 @@
     }
 
     .subtitle {
-      margin: 0 0 24px 0;
+      margin: 0 0 20px 0;
       font-size: 13.5px;
       color: var(--muted);
       line-height: 1.45;
     }
 
-    .field { margin-bottom: 14px; }
+    .field { margin-bottom: 13px; }
     .field label {
       display: block;
       font-size: 12px;
       font-weight: 500;
       color: var(--muted);
-      margin-bottom: 6px;
-      letter-spacing: 0.01em;
+      margin-bottom: 5px;
     }
 
     .field input {
@@ -140,7 +140,7 @@
 
     .field input:focus {
       border-color: var(--border-focus);
-      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.15);
     }
 
     .btn-primary {
@@ -152,16 +152,13 @@
       color: #ffffff;
       font-size: 15px;
       font-weight: 600;
-      letter-spacing: -0.01em;
       cursor: pointer;
       margin-top: 8px;
       box-shadow: 0 10px 30px rgba(56, 189, 248, 0.28);
       transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.18s ease;
     }
-
-    .btn-primary:hover { transform: translateY(-1px); }
     .btn-primary:active { transform: scale(0.98); }
-    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
 
     .error-box {
       display: none;
@@ -172,13 +169,12 @@
       border: 1px solid rgba(225, 29, 72, 0.28);
       color: #9f1239;
       font-size: 13px;
-      line-height: 1.4;
     }
 
     .sec-footer {
-      margin-top: 18px;
-      padding-top: 14px;
-      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(15, 23, 42, 0.07);
       font-size: 11.5px;
       color: var(--muted);
       display: flex;
@@ -187,96 +183,114 @@
       flex-wrap: wrap;
     }
 
-    /* Viewer View */
+    /* Fullscreen Edge-to-Edge Viewer View */
     #viewerView {
-      position: relative;
+      position: fixed;
+      inset: 0;
       z-index: 1;
       display: none;
-      height: 100%;
-      flex-direction: column;
-    }
-
-    .toolbar {
-      min-height: 52px;
-      padding: 8px 14px;
-      background: var(--glass-strong);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      flex-shrink: 0;
-    }
-
-    .toolbar-left, .toolbar-right {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 11px;
-      border-radius: 999px;
-      font-size: 11.5px;
-      font-weight: 600;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid var(--border);
-    }
-
-    .pill.ok { color: var(--ok); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.1); }
-    .pill.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.1); }
-
-    .tool-btn {
-      padding: 6px 12px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.05);
-      color: var(--text);
-      font-size: 12px;
-      font-weight: 500;
-      cursor: pointer;
-      transition: background 0.15s ease;
-    }
-
-    .tool-btn:hover { background: rgba(15, 23, 42, 0.1); }
-    .tool-btn.danger {
-      background: rgba(225, 29, 72, 0.1);
-      border-color: rgba(225, 29, 72, 0.3);
-      color: #be123c;
+      width: 100vw;
+      height: 100dvh;
+      background: #0b1120;
     }
 
     .stage {
-      flex: 1;
+      width: 100%;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
-      overflow: auto;
+      overflow: hidden;
       position: relative;
-      padding: 8px;
+      padding: 0;
+      margin: 0;
     }
 
     canvas#hmiCanvas {
       background: #000;
-      border-radius: 8px;
-      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
       outline: none;
       touch-action: none;
       cursor: crosshair;
+      display: block;
     }
 
-    canvas#hmiCanvas.fit {
-      max-width: 100%;
-      max-height: 100%;
-      width: auto;
-      height: auto;
-      object-fit: contain;
+    /* Floating Game-Style Glass Controls */
+    .floating-dock {
+      position: fixed;
+      top: max(8px, env(safe-area-inset-top));
+      right: max(8px, env(safe-area-inset-right));
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .dock-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 13px;
+      border-radius: 999px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+      opacity: 0.85;
+    }
+
+    .dock-menu {
+      display: none;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 6px;
+      max-width: min(92vw, 380px);
+      padding: 10px;
+      border-radius: 18px;
+      background: var(--glass-strong);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--border);
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
+    }
+    .dock-menu.open { display: flex; }
+
+    .dock-meta {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      color: var(--muted);
+      padding: 0 4px 6px 4px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2px;
+    }
+
+    .tool-btn {
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.06);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tool-btn.active {
+      background: rgba(2, 132, 199, 0.14);
+      border-color: rgba(2, 132, 199, 0.4);
+      color: var(--accent);
+    }
+    .tool-btn.danger {
+      background: rgba(225, 29, 72, 0.12);
+      border-color: rgba(225, 29, 72, 0.35);
+      color: #be123c;
     }
 
     .overlay-msg {
@@ -290,9 +304,9 @@
       font-size: 13.5px;
       pointer-events: none;
       display: none;
+      z-index: 10;
     }
 
-    /* Hidden input for Android soft keyboard */
     #mobileKbdInput {
       position: fixed;
       opacity: 0;
@@ -329,29 +343,34 @@
 
       <div class="sec-footer">
         <span>AES-256-GCM + ECDH P-256</span>
-        <span>HMI Screen Only</span>
+        <span>Auto Fullscreen · Landscape</span>
       </div>
     </form>
   </div>
 
   <div id="viewerView">
-    <div class="toolbar">
-      <div class="toolbar-left">
-        <span class="pill ok" id="connPill">Locked · E2E</span>
-        <span style="font-size:13px; font-weight:600;" id="deviceLabel">HMI</span>
-        <span style="font-size:12px; color:var(--muted);" id="resLabel"></span>
-      </div>
-      <div class="toolbar-right">
+    <div class="floating-dock">
+      <button class="dock-toggle" id="dockToggle" type="button">
+        <span class="pulse-dot"></span>
+        <span id="connPill">HMI</span>
+        <span>☰</span>
+      </button>
+      <div class="dock-menu" id="dockMenu">
+        <div class="dock-meta">
+          <strong id="deviceLabel" style="color:var(--text);">HMI</strong>
+          <span id="resLabel"></span>
+        </div>
+        <button class="tool-btn" id="rotateBtn" type="button">Rotate 90°</button>
+        <button class="tool-btn" id="scaleBtn" type="button">Fill Screen</button>
         <button class="tool-btn" id="kbdBtn" type="button">Keyboard</button>
-        <button class="tool-btn" id="scaleBtn" type="button">Fit</button>
         <button class="tool-btn" id="refreshBtn" type="button">Refresh</button>
         <button class="tool-btn" id="fsBtn" type="button">Fullscreen</button>
         <button class="tool-btn danger" id="disconnectBtn" type="button">Disconnect</button>
       </div>
     </div>
 
-    <div class="stage">
-      <canvas id="hmiCanvas" class="fit" tabindex="0" width="800" height="480"></canvas>
+    <div class="stage" id="stage">
+      <canvas id="hmiCanvas" tabindex="0" width="800" height="480"></canvas>
       <div class="overlay-msg" id="overlayMsg">Establishing E2E encrypted tunnel...</div>
       <input type="text" id="mobileKbdInput" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />
     </div>
